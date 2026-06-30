@@ -1,0 +1,229 @@
+<!doctype html>
+<html>
+<head>
+  <base target="_top">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    :root {
+      --ink: #122033;
+      --muted: #5c6b7a;
+      --line: #d8e2ec;
+      --brand: #12355b;
+      --accent: #0f766e;
+      --danger: #b42318;
+      --bg: #f5f8fb;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Arial, Helvetica, sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+    }
+    main {
+      width: min(560px, 100%);
+      margin: 0 auto;
+      padding: 24px 18px 40px;
+    }
+    .panel {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 22px;
+      box-shadow: 0 8px 24px rgba(18, 32, 51, 0.08);
+    }
+    h1 {
+      margin: 0 0 10px;
+      font-size: 26px;
+      line-height: 1.15;
+    }
+    .contestant {
+      margin: 20px 0;
+      padding: 18px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fafdff;
+    }
+    .code {
+      font-size: 30px;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+    .song, .status {
+      color: var(--muted);
+      font-size: 15px;
+      line-height: 1.4;
+    }
+    label {
+      display: block;
+      margin: 0 0 8px;
+      font-weight: 700;
+    }
+    select {
+      width: 100%;
+      min-height: 50px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font: inherit;
+      background: #fff;
+    }
+    button {
+      width: 100%;
+      min-height: 52px;
+      border: 0;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 18px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button:disabled {
+      background: #aab7c4;
+      cursor: not-allowed;
+    }
+    .message {
+      margin-top: 16px;
+      padding: 12px 14px;
+      border-radius: 8px;
+      background: #eef6ff;
+      color: var(--brand);
+      font-weight: 700;
+    }
+    .message.error {
+      background: #fff1f0;
+      color: var(--danger);
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="panel">
+      <h1 id="contestName">Loading...</h1>
+      <p class="status">Voting page v2 - choose contestant mode</p>
+      <p class="status" id="status">Please wait.</p>
+
+      <div class="contestant" id="contestantBlock" hidden>
+        <div class="code" id="displayName"></div>
+        <div class="song" id="songTitle"></div>
+      </div>
+
+      <div class="contestant" id="selectBlock" hidden>
+        <label for="contestantSelect">Choose your contestant</label>
+        <select id="contestantSelect"></select>
+        <div class="song" id="selectedSong"></div>
+      </div>
+
+      <button id="voteButton" type="button" disabled>Submit Vote</button>
+      <div id="message" class="message" hidden></div>
+    </section>
+  </main>
+
+  <script>
+    const contestantId = '';
+    let selectedContestantId = '';
+    let contestantOptions = [];
+    const voteButton = document.getElementById('voteButton');
+    const message = document.getElementById('message');
+    const contestantSelect = document.getElementById('contestantSelect');
+
+    function getVoterId() {
+      const key = 'singingContestVoterId';
+      let id = localStorage.getItem(key);
+      if (!id) {
+        id = (crypto.randomUUID ? crypto.randomUUID() : 'voter-' + Date.now() + '-' + Math.random().toString(16).slice(2));
+        localStorage.setItem(key, id);
+      }
+      return id;
+    }
+
+    function showMessage(text, isError) {
+      message.textContent = text;
+      message.className = 'message' + (isError ? ' error' : '');
+      message.hidden = false;
+    }
+
+    function render(data) {
+      document.getElementById('contestName').textContent = data.contestName || 'Singing Contest';
+      if (!data.ok) {
+        document.getElementById('status').textContent = data.message || 'Unable to load contestant.';
+        showMessage(data.message || 'Unable to load contestant.', true);
+        return;
+      }
+
+      document.getElementById('status').textContent = data.votingOpen ? 'Voting is open.' : 'Voting is closed.';
+      if (data.mode === 'select') {
+        contestantOptions = data.contestants || [];
+        document.getElementById('selectBlock').hidden = false;
+        document.getElementById('contestantBlock').hidden = true;
+        contestantSelect.innerHTML = '<option value="">Select contestant</option>';
+        contestantOptions.forEach(function (contestant) {
+          const option = document.createElement('option');
+          option.value = contestant.id;
+          option.textContent = contestant.displayName;
+          contestantSelect.appendChild(option);
+        });
+        selectedContestantId = '';
+      } else {
+        selectedContestantId = data.contestantId;
+        document.getElementById('contestantBlock').hidden = false;
+        document.getElementById('selectBlock').hidden = true;
+        document.getElementById('displayName').textContent = data.displayName;
+        document.getElementById('songTitle').textContent = data.songTitle ? 'Song: ' + data.songTitle : '';
+      }
+
+      if (!data.votingOpen) {
+        voteButton.disabled = true;
+        showMessage('Voting is closed.', true);
+      } else if (data.alreadyVoted) {
+        voteButton.disabled = true;
+        showMessage('This browser has already submitted a vote.', true);
+      } else {
+        voteButton.disabled = data.mode === 'select';
+      }
+    }
+
+    contestantSelect.addEventListener('change', function () {
+      selectedContestantId = contestantSelect.value;
+      const selected = contestantOptions.find(function (contestant) {
+        return contestant.id === selectedContestantId;
+      });
+      document.getElementById('selectedSong').textContent = selected && selected.songTitle ? 'Song: ' + selected.songTitle : '';
+      voteButton.disabled = !selectedContestantId;
+      message.hidden = true;
+    });
+
+    voteButton.addEventListener('click', function () {
+      if (!selectedContestantId) {
+        showMessage('Please choose a contestant first.', true);
+        return;
+      }
+      voteButton.disabled = true;
+      voteButton.textContent = 'Submitting...';
+      google.script.run
+        .withSuccessHandler(function (result) {
+          voteButton.textContent = 'Submit Vote';
+          if (result.ok) {
+            showMessage(result.message, false);
+          } else {
+            showMessage(result.message, true);
+          }
+        })
+        .withFailureHandler(function (error) {
+          voteButton.textContent = 'Submit Vote';
+          showMessage(error.message || 'Unable to submit vote.', true);
+        })
+        .submitAudienceVote(selectedContestantId, getVoterId());
+    });
+
+    google.script.run
+      .withSuccessHandler(render)
+      .withFailureHandler(function (error) {
+        document.getElementById('contestName').textContent = 'Singing Contest';
+        showMessage(error.message || 'Unable to load voting page.', true);
+      })
+      .getAudiencePageData(contestantId, getVoterId());
+  </script>
+</body>
+</html>

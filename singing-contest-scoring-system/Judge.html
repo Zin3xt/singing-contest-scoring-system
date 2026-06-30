@@ -1,0 +1,254 @@
+<!doctype html>
+<html>
+<head>
+  <base target="_top">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    :root {
+      --ink: #122033;
+      --muted: #5c6b7a;
+      --line: #d8e2ec;
+      --brand: #12355b;
+      --accent: #0f766e;
+      --danger: #b42318;
+      --bg: #f5f8fb;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Arial, Helvetica, sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+    }
+    main {
+      width: min(760px, 100%);
+      margin: 0 auto;
+      padding: 22px 16px 40px;
+    }
+    .panel {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 22px;
+      box-shadow: 0 8px 24px rgba(18, 32, 51, 0.08);
+    }
+    h1 {
+      margin: 0 0 18px;
+      font-size: 26px;
+      line-height: 1.15;
+    }
+    label {
+      display: block;
+      margin: 14px 0 6px;
+      font-weight: 700;
+    }
+    select, input, textarea {
+      width: 100%;
+      min-height: 46px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font: inherit;
+      background: #fff;
+    }
+    textarea {
+      min-height: 88px;
+      resize: vertical;
+    }
+    .criteria {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 10px;
+    }
+    .criterion {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 14px;
+      background: #fafdff;
+    }
+    .hint {
+      color: var(--muted);
+      font-size: 13px;
+      margin-top: 4px;
+    }
+    button {
+      width: 100%;
+      min-height: 52px;
+      margin-top: 20px;
+      border: 0;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 18px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button:disabled {
+      background: #aab7c4;
+      cursor: not-allowed;
+    }
+    .message {
+      margin-top: 16px;
+      padding: 12px 14px;
+      border-radius: 8px;
+      background: #eef6ff;
+      color: var(--brand);
+      font-weight: 700;
+    }
+    .message.error {
+      background: #fff1f0;
+      color: var(--danger);
+    }
+    @media (max-width: 620px) {
+      .criteria { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="panel">
+      <h1 id="contestName">Judge Scoring</h1>
+
+      <label for="judgeName">Judge</label>
+      <select id="judgeName"></select>
+
+      <label for="contestantId">Contestant</label>
+      <select id="contestantId"></select>
+
+      <div class="criteria" id="criteria"></div>
+
+      <label for="remarks">Remarks</label>
+      <textarea id="remarks" placeholder="Optional"></textarea>
+
+      <button id="submitButton" type="button">Submit Score</button>
+      <div id="message" class="message" hidden></div>
+    </section>
+  </main>
+
+  <script>
+    let criteria = [];
+    const judgeSelect = document.getElementById('judgeName');
+    const contestantSelect = document.getElementById('contestantId');
+    const criteriaBlock = document.getElementById('criteria');
+    const submitButton = document.getElementById('submitButton');
+    const message = document.getElementById('message');
+
+    function option(value, label) {
+      const item = document.createElement('option');
+      item.value = value;
+      item.textContent = label;
+      return item;
+    }
+
+    function showMessage(text, isError) {
+      message.textContent = text;
+      message.className = 'message' + (isError ? ' error' : '');
+      message.hidden = false;
+    }
+
+    function render(data) {
+      document.getElementById('contestName').textContent = data.contestName || 'Judge Scoring';
+      judgeSelect.innerHTML = '';
+      contestantSelect.innerHTML = '';
+      criteriaBlock.innerHTML = '';
+      criteria = data.criteria || [];
+
+      judgeSelect.appendChild(option('', 'Select judge'));
+      data.judges.forEach(function (judge) { judgeSelect.appendChild(option(judge, judge)); });
+
+      contestantSelect.appendChild(option('', 'Select contestant'));
+      data.contestants.forEach(function (contestant) {
+        contestantSelect.appendChild(option(contestant.id, contestant.label));
+      });
+
+      criteria.forEach(function (item) {
+        const card = document.createElement('div');
+        card.className = 'criterion';
+
+        const label = document.createElement('label');
+        label.textContent = item.name;
+        label.setAttribute('for', 'score-' + item.name);
+
+        const input = document.createElement('input');
+        input.type = 'number';
+        input.inputMode = 'decimal';
+        input.min = '0';
+        input.max = String(item.maxScore);
+        input.step = '0.01';
+        input.id = 'score-' + item.name;
+        input.dataset.criteria = item.name;
+
+        const hint = document.createElement('div');
+        hint.className = 'hint';
+        hint.textContent = 'Max ' + item.maxScore + ' | Weight ' + item.weight + '%';
+
+        card.appendChild(label);
+        card.appendChild(input);
+        card.appendChild(hint);
+        criteriaBlock.appendChild(card);
+      });
+    }
+
+    function collectPayload() {
+      const scores = {};
+      criteria.forEach(function (item) {
+        scores[item.name] = document.querySelector('[data-criteria="' + item.name + '"]').value;
+      });
+      return {
+        judgeName: judgeSelect.value,
+        contestantId: contestantSelect.value,
+        scores: scores,
+        remarks: document.getElementById('remarks').value
+      };
+    }
+
+    function loadExisting() {
+      if (!judgeSelect.value || !contestantSelect.value) return;
+      google.script.run
+        .withSuccessHandler(function (result) {
+          if (!result.found) {
+            criteria.forEach(function (item) {
+              document.querySelector('[data-criteria="' + item.name + '"]').value = '';
+            });
+            document.getElementById('remarks').value = '';
+            return;
+          }
+          criteria.forEach(function (item) {
+            document.querySelector('[data-criteria="' + item.name + '"]').value = result.scores[item.name] || '';
+          });
+          document.getElementById('remarks').value = result.remarks || '';
+          showMessage('Existing score loaded. Submitting will update it.', false);
+        })
+        .getExistingJudgeScore(judgeSelect.value, contestantSelect.value);
+    }
+
+    submitButton.addEventListener('click', function () {
+      submitButton.disabled = true;
+      submitButton.textContent = 'Submitting...';
+      google.script.run
+        .withSuccessHandler(function (result) {
+          submitButton.disabled = false;
+          submitButton.textContent = 'Submit Score';
+          showMessage(result.message, !result.ok);
+        })
+        .withFailureHandler(function (error) {
+          submitButton.disabled = false;
+          submitButton.textContent = 'Submit Score';
+          showMessage(error.message || 'Unable to submit score.', true);
+        })
+        .submitJudgeScore(collectPayload());
+    });
+
+    judgeSelect.addEventListener('change', loadExisting);
+    contestantSelect.addEventListener('change', loadExisting);
+
+    google.script.run
+      .withSuccessHandler(render)
+      .withFailureHandler(function (error) {
+        showMessage(error.message || 'Unable to load judge form.', true);
+      })
+      .getJudgePageData();
+  </script>
+</body>
+</html>
